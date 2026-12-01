@@ -1,0 +1,11 @@
+{
+  "name": "claude-catnip",
+  "owner": { "name": "azusa" },
+  "plugins": [
+    {
+      "name": "agy-review",
+      "source": "./plugins/agy-review",
+      "description": "Code review via the Antigravity CLI (agy)"
+    }
+  ]
+}
