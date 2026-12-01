@@ -28,19 +28,27 @@ Run the wrapper script in this skill's base directory, forwarding the user's tar
 Omit `--checks <checks-file>` if step 1 was skipped. Pass only the diff target from `$ARGUMENTS` to the script, not words like "skip checks".
 
 Target forms:
-- nothing → uncommitted changes vs `HEAD` (staged + unstaged; untracked files are not included)
-- `main...HEAD`, `HEAD~3`, `--cached`, any `git diff` args → that diff
-- `--pr 123` → `gh pr diff 123`
+- nothing → uncommitted changes vs `HEAD` (staged, unstaged and new untracked files)
+- `main...HEAD`, `HEAD~3`, `--cached`, any `git diff` args → that diff; commit messages in the range are passed as the author's intent
+- `--pr 123` → `gh pr diff 123`, with the PR title and body as intent
+
+For uncommitted work there is no written intent; if the user described what they're doing in this conversation, that is fine to keep in mind in step 3.
 
 agy runs read-only with no shell: plan mode plus `agy-settings.json` (see README).
 
 Optional env: `AGY_MODEL` (see `agy models`), `AGY_EFFORT` (low…max), `AGY_TIMEOUT` (e.g. `600s`), `AGY_REVIEW_DIRS` (colon-separated read-only dependency source dirs; Rust cargo sources and in-repo `.venv`/`venv` site-packages are added automatically).
 Reviews can take several minutes; use a Bash timeout of 600000.
 
-## 3. After it returns
+## 3. Verify, then report
 
-1. Show agy's findings to the user.
-2. Spot-check each finding against the actual code and mark any you believe are wrong, with a one-line reason. Don't silently drop findings.
-3. Do not apply fixes unless the user asks.
+agy's findings are leads, not results. For each one, read the cited lines (and any code it claims breaks) and label it:
+
+- **Confirmed**: you traced the failing scenario in the actual code.
+- **Plausible**: real if an assumption holds; name the assumption.
+- **Rejected**: wrong; give a one-line reason (e.g. the caller it names never passes that input).
+
+Then show the user agy's Intent and Verdict lines and the findings grouped Confirmed → Plausible → Rejected, keeping agy's severity and confidence. Never silently drop a finding; rejected ones stay listed, collapsed to one line each. Mention the Pre-existing line if present.
+
+Do not apply fixes unless the user asks.
 
 If the script fails with an auth error, tell the user to run `! agy` once to log in.

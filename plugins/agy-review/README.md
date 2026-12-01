@@ -1,7 +1,8 @@
 # agy-review
 
 A Claude Code skill that gets a code review from the [Antigravity CLI](https://antigravity.google) (`agy`).
-It runs `agy -p` in read-only plan mode on your diff and Claude then sanity-checks the findings.
+It runs `agy -p` in read-only plan mode on your diff, with the PR text or commit messages as the
+author's intent, and Claude then verifies each finding (Confirmed / Plausible / Rejected).
 
 ## Requirements
 
@@ -18,7 +19,7 @@ It runs `agy -p` in read-only plan mode on your diff and Claude then sanity-chec
 ## Use
 
 ```
-/agy-review                 # uncommitted changes vs HEAD
+/agy-review                 # uncommitted changes vs HEAD, incl. new untracked files
 /agy-review main...HEAD     # branch vs main
 /agy-review --pr 42         # GitHub PR
 /agy-review skip checks     # don't run the validation suite first
@@ -59,3 +60,7 @@ reply lacks its completion marker (truncated by `AGY_TIMEOUT`).
 Prior art: [yuting0624/antigravity-for-claude-code](https://github.com/yuting0624/antigravity-for-claude-code)
 (read-only settings preset, `</dev/null`), [foxtam/antigravity-review-skill](https://github.com/foxtam/antigravity-review-skill),
 [koenvdheide/codex-antigravity-review-skill](https://github.com/koenvdheide/codex-antigravity-review-skill) (completion marker).
+Review criteria borrow from the [Codex review rubric](https://github.com/openai/codex),
+[gemini-cli-extensions/code-review](https://github.com/gemini-cli-extensions/code-review) and
+Anthropic's [code-review plugin](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-review)
+(per-finding validation).
