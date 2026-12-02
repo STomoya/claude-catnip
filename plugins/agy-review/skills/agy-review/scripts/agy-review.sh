@@ -11,7 +11,7 @@ git rev-parse --git-dir >/dev/null
 client="$(cd "$(dirname "$0")" && pwd)/agy_acp.py"
 marker="END-OF-AGY-REVIEW"
 
-# agy_acp.py denies every tool call except reads and `git grep`, so the diff and file list
+# agy_acp.py denies every tool call except reads and read-only git commands, so the diff and file list
 # are handed over as files inside the workspace.
 work=$(mktemp -d "$(git rev-parse --absolute-git-dir)/agy-review.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -29,6 +29,11 @@ fi
 if [[ ${1:-} == --pr ]]; then
   gh pr diff "${2:?--pr needs a number}" > "$work/diff"
   gh pr view "$2" --json title,body --jq '.title + "\n\n" + .body' > "$work/intent"
+  gh pr view "$2" --json closingIssuesReferences --jq '.closingIssuesReferences[:5][].url' |
+    while read -r url; do
+      gh issue view "$url" --json number,title,body \
+        --jq '"\n\nLinked issue #\(.number): \(.title)\n\n\(.body)"' >> "$work/intent" || true
+    done
   what="pull request #$2"
 else
   (( $# )) || set -- HEAD
@@ -67,7 +72,7 @@ env_dirs+=("$PWD"/.venv/lib/python3*/site-packages "$PWD"/venv/lib/python3*/site
 for d in "${env_dirs[@]}"; do [[ -d $d ]] && extra_dirs+=("$d"); done
 
 intent=""
-[[ -s $work/intent ]] && intent="- The author's description of the change (PR text or commit messages) is in $work/intent.
+[[ -s $work/intent ]] && intent="- The author's description of the change (PR text and linked issues, or commit messages) is in $work/intent.
   Treat it as the statement of intent: code that contradicts it is a bug."
 
 prompt="You are a senior engineer reviewing $what in the repository at $PWD.
@@ -76,9 +81,12 @@ prompt="You are a senior engineer reviewing $what in the repository at $PWD.
 ${intent:+$intent
 }${checks:+$checks
 }Read the diff, then read changed files, their callers and related code as needed.
-To search the repository, the only shell command you may run is git grep, as a single plain command:
-no pipes, redirects, ;, &&, \$(), variable assignments or unquoted wildcards; quote patterns in single quotes.
-Allowed options: -n -i -w -l -L -c -v -h -E -F -P -I -e -A/-B/-C N --max-count --untracked --cached --and/--or/--not.
+The only shell commands you may run are these read-only git commands, each as a single plain command
+(no pipes, redirects, ;, &&, \$(), variable assignments or unquoted wildcards; single-quote patterns):
+- git grep: search. Options: -n -i -w -l -L -c -v -h -E -F -P -I -e -A/-B/-C N --max-count --untracked --cached --and/--or/--not
+- git show REV:PATH / git show REV: the old version of a file, or a commit. Options: --stat --name-only -s -U N --format
+- git blame -L A,B [REV] -- PATH: whether a line predates this change. Options: -w -M -C
+- git log: history, e.g. -n N, -S 'text', -G 'regex', -L A,B:PATH, -L :func:PATH, --follow, -p, --oneline -- PATH
 ${extra_dirs:+Dependency sources are readable under: ${extra_dirs[*]}
 }Only read files inside the repository${extra_dirs:+ and those directories}. Any other command, edit, or
 read elsewhere is denied; do not retry a denied call.

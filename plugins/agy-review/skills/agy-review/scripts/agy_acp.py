@@ -1,8 +1,8 @@
 """Run one agy turn over ACP (agy acp) and print the agent's reply.
 
-The client answers every permission request itself, so agy may run exactly one kind of
-shell command, a read-only `git grep`, and nothing else; there is no agy rule syntax
-that can express this (rules ignore `VAR=x` prefixes and Go regex has no lookahead).
+The client answers every permission request itself, so agy may run only read-only
+`git grep/show/blame/log` with allowlisted options; there is no agy rule syntax that can
+express this (rules ignore `VAR=x` prefixes and Go regex has no lookahead).
 
 Usage: agy_acp.py --cwd DIR [--add-dir DIR]... [--model M] [--effort E] [--timeout SEC] < prompt
 """
@@ -15,22 +15,108 @@ import subprocess
 import sys
 import threading
 
-GREP_FLAGS = set("niwlLcvhEFPI")
-GREP_LONG = {
-    "--and",
-    "--or",
-    "--not",
-    "--untracked",
-    "--cached",
-    "--ignore-case",
-    "--word-regexp",
-    "--files-with-matches",
-    "--count",
-    "--fixed-strings",
-    "--extended-regexp",
-    "--perl-regexp",
+# Per git subcommand: options without a value; options whose value may be the next word
+# (`-X v`, `-Xv`, `--opt v`, `--opt=v`), which must be ones git always parses that way;
+# options whose value must be attached (`-Xv`, `--opt=v`) because git treats the next word
+# as a separate argument (`--pretty --output=x` would otherwise slip --output past the
+# check); and letters allowed in short clusters like `-nw`. Anything else
+# starting with `-` is refused, which keeps out e.g. --output=<file> (writes), -O and
+# --ext-diff (run programs), --no-index, blame --contents and -S/--ignore-revs-file (read
+# arbitrary files).
+GIT_SUBCOMMANDS = {
+    "grep": (
+        {
+            "--and",
+            "--or",
+            "--not",
+            "--untracked",
+            "--cached",
+            "--ignore-case",
+            "--word-regexp",
+            "--files-with-matches",
+            "--count",
+            "--fixed-strings",
+            "--extended-regexp",
+            "--perl-regexp",
+        },
+        {"-e", "-A", "-B", "-C", "--max-count", "--max-depth"},
+        set(),
+        set("niwlLcvhEFPI"),
+    ),
+    "show": (
+        {
+            "-p",
+            "--patch",
+            "-s",
+            "--no-patch",
+            "-w",
+            "--stat",
+            "--name-only",
+            "--name-status",
+            "--oneline",
+            "--word-diff",
+            "--no-color",
+            "--pretty",
+        },
+        set(),
+        {"--format", "--pretty", "-U", "--unified"},
+        set(),
+    ),
+    "blame": (
+        {
+            "-w",
+            "-M",
+            "-C",
+            "-e",
+            "-s",
+            "-l",
+            "-t",
+            "-f",
+            "-n",
+            "-c",
+            "--root",
+            "--porcelain",
+            "--line-porcelain",
+            "--show-email",
+        },
+        {"-L"},
+        {"--date"},
+        set(),
+    ),
+    "log": (
+        {
+            "-p",
+            "--patch",
+            "-w",
+            "--follow",
+            "--stat",
+            "--oneline",
+            "--no-merges",
+            "--name-only",
+            "--name-status",
+            "--reverse",
+            "--all",
+            "--first-parent",
+            "--no-color",
+            "--decorate",
+            "--pretty",
+        },
+        {
+            "-n",
+            "--max-count",
+            "--skip",
+            "-S",
+            "-G",
+            "-L",
+            "--since",
+            "--until",
+            "--author",
+            "--grep",
+        },
+        {"--format", "--pretty", "--date", "-U", "--unified"},
+        set(),
+    ),
 }
-GREP_VALUE = {"-e", "-A", "-B", "-C", "--max-count", "--max-depth"}
 
 
 def shell_words(cmd):
@@ -39,8 +125,11 @@ def shell_words(cmd):
     Unquoted globs are refused too: a repo file named `-Ocmd` would expand into an option.
     """
     quote = None
+    prev = ""
     for c in cmd:
-        if quote == "'":
+        if quote is None and c == "~" and prev.isalnum():
+            pass  # HEAD~1: bash expands ~ only at word start or after = and :
+        elif quote == "'":
             quote = None if c == "'" else quote
         elif quote == '"':
             if c in "$`\\":
@@ -50,32 +139,40 @@ def shell_words(cmd):
             quote = c
         elif c in ";&|<>()$`\\\n\r*?[]{}~!#":
             return None
+        prev = c
     if quote:
         return None
     return shlex.split(cmd)
 
 
-def grep_allowed(cmd):
+def command_allowed(cmd):
     words = shell_words(cmd)
-    if not words or words[:2] != ["git", "grep"]:
+    if (
+        not words
+        or len(words) < 2
+        or words[0] != "git"
+        or words[1] not in GIT_SUBCOMMANDS
+    ):
         return False
+    flags, separate, attached, cluster = GIT_SUBCOMMANDS[words[1]]
     args = words[2:]
     i = 0
     while i < len(args):
         a = args[i]
         if a == "--":
             return True
-        if a in GREP_VALUE:
+        if a in separate:
             i += 2
             continue
         if a.startswith("-") and not (
-            a in GREP_LONG
-            or (a[1:] and set(a[1:]) <= GREP_FLAGS and not a.startswith("--"))
-            or (a[:2] in ("-A", "-B", "-C") and a[2:].isdigit())
-            or (
-                a.startswith(("--max-count=", "--max-depth="))
-                and a.split("=", 1)[1].isdigit()
+            a in flags
+            or any(
+                a.startswith(v + "=")
+                if v.startswith("--")
+                else a.startswith(v) and a != v
+                for v in separate | attached
             )
+            or (a[1:] and not a.startswith("--") and set(a[1:]) <= cluster)
         ):
             return False
         i += 1
@@ -139,7 +236,11 @@ def main():
         elif method == "session/request_permission":
             tool = msg["params"]["toolCall"]
             cmd = (tool.get("rawInput") or {}).get("CommandLine")
-            ok = tool.get("kind") == "execute" and cmd is not None and grep_allowed(cmd)
+            ok = (
+                tool.get("kind") == "execute"
+                and cmd is not None
+                and command_allowed(cmd)
+            )
             if not ok:
                 denied.append(cmd or f"{tool.get('kind')}: {tool.get('title')}")
             want = "allow_once" if ok else "reject_once"
@@ -208,7 +309,7 @@ def main():
             "These tool calls were denied by policy: "
             + "; ".join(new_denials)
             + ". Do not retry them. Continue the task from where you stopped, using only file reads "
-            "inside the allowed directories and plain git grep commands."
+            "inside the allowed directories and plain git grep/show/blame/log commands."
         )
     if timer:
         timer.cancel()

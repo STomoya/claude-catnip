@@ -1,7 +1,7 @@
 # agy-review
 
 A Claude Code skill that gets a code review from the [Antigravity CLI](https://antigravity.google) (`agy`).
-It runs agy in plan mode on your diff, through a small ACP client that only lets it read files and run `git grep`, with the PR text or commit messages as the
+It runs agy in plan mode on your diff, through a small ACP client that only lets it read files and run read-only `git grep/show/blame/log`, with the PR text or commit messages as the
 author's intent, and Claude then verifies each finding (Confirmed / Plausible / Rejected).
 
 ## Requirements
@@ -21,7 +21,7 @@ author's intent, and Claude then verifies each finding (Confirmed / Plausible / 
 ```
 /agy-review                 # uncommitted changes vs HEAD, incl. new untracked files
 /agy-review main...HEAD     # branch vs main
-/agy-review --pr 42         # GitHub PR
+/agy-review --pr 42         # GitHub PR (linked issues are passed as intent too)
 /agy-review skip checks     # don't run the validation suite first
 ```
 
@@ -35,9 +35,12 @@ The script also works standalone: `plugins/agy-review/skills/agy-review/scripts/
 `scripts/agy_acp.py` drives `agy acp` (Agent Client Protocol) instead of `agy -p`, and answers every
 permission request itself:
 - File reads inside the repo and the `--add-dir` directories go through; reads elsewhere are denied.
-- Shell commands are allowed only if the raw command line is a single plain `git grep` with
-  allowlisted options: no `VAR=x` prefix, `;`, `&&`, pipes, redirects, `$()`, backticks or unquoted
-  globs (a repo file named `-O<cmd>` would expand into an option). `-O`, `--no-index`, `-f` etc. are refused.
+- Shell commands are allowed only if the raw command line is a single plain `git grep`, `git show`,
+  `git blame` or `git log` with allowlisted options: no `VAR=x` prefix, `;`, `&&`, pipes, redirects,
+  `$()`, backticks or unquoted globs (a repo file named `-O<cmd>` would expand into an option).
+  Refused options include `--output` (writes), `-O` and `--ext-diff` (run programs), `--no-index`,
+  `blame --contents` and `-S` (read arbitrary files). agy uses them to search, see the old version of
+  a file, and check whether a line predates the change.
 - Everything else (edits, writes, other commands) is denied. A denial ends agy's turn, so the client
   tells agy what was denied and resumes the same session (up to 5 times).
 

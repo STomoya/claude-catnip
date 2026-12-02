@@ -1,4 +1,4 @@
-from agy_acp import grep_allowed
+from agy_acp import command_allowed
 
 ALLOW = [
     "git grep -n discount",
@@ -7,6 +7,18 @@ ALLOW = [
     'git grep --untracked -l "foo bar" lib/',
     "git grep -E 'a|b;c>d$' -- .",
     "git grep -n --max-count=3 x",
+    "git show HEAD~1:shop.py",
+    "git show --stat HEAD",
+    "git show --pretty HEAD",
+    "git log --pretty=fuller -U3 --date=iso -p",
+    "git log --author alice --since 2.weeks --grep fix",
+    "git show -U10 main -- shop.py",
+    "git blame -L 10,20 -- shop.py",
+    "git blame -w -L10,20 main -- shop.py",
+    "git log -n 5 --oneline -- shop.py",
+    "git log -S 'qty > 10' -p",
+    "git log -L:price:shop.py",
+    "git log --format='%h %an %s' --since=2.weeks --follow -- shop.py",
 ]
 DENY = [
     "FOO=1 git grep x",
@@ -22,15 +34,36 @@ DENY = [
     "git grep --no-index x /etc",
     "git grep x *",
     "git grep x ~/.ssh",
+    "git grep x -- a=~/x",
+    "git show HEAD:~/x",
     "git -c core.pager=sh grep x",
     "git grep x\ntouch y",
     "git grep 'unterminated",
     "grep -r x /",
-    "git log",
+    "git show --output=pwned HEAD",
+    "git show --ext-diff HEAD",
+    "git show --textconv HEAD",
+    "git log -p --output=x",
+    "git log -O /etc/passwd -p",
+    "git log --exec=x",
+    "git blame --contents /etc/passwd shop.py",
+    "git blame -S revs shop.py",
+    "git blame --ignore-revs-file=x shop.py",
+    "git diff --no-index /etc/passwd x",
+    "git log -p | sh",
+    "git log --pretty --output=x",
+    "git show --pretty --output=x HEAD",
+    "git log -U --output=x",
+    "git show --unified --output=x HEAD",
+    "git log --format --output=x",
+    "git log --date --output=x",
+    "git blame --date --contents /etc/passwd x",
+    "git status",
+    "git",
     "git grep -f patterns",
 ]
 for c in ALLOW:
-    assert grep_allowed(c), c
+    assert command_allowed(c), c
 for c in DENY:
-    assert not grep_allowed(c), c
+    assert not command_allowed(c), c
 print("ok")

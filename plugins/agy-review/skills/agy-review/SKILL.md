@@ -30,11 +30,11 @@ Omit `--checks <checks-file>` if step 1 was skipped. Pass only the diff target f
 Target forms:
 - nothing → uncommitted changes vs `HEAD` (staged, unstaged and new untracked files)
 - `main...HEAD`, `HEAD~3`, `--cached`, any `git diff` args → that diff; commit messages in the range are passed as the author's intent
-- `--pr 123` → `gh pr diff 123`, with the PR title and body as intent
+- `--pr 123` → `gh pr diff 123`, with the PR title, body and linked issues as intent
 
 For uncommitted work there is no written intent; if the user described what they're doing in this conversation, that is fine to keep in mind in step 3.
 
-agy runs in plan mode behind an ACP client that allows only file reads in the repo and plain `git grep` (see README).
+agy runs in plan mode behind an ACP client that allows only file reads in the repo and read-only `git grep/show/blame/log` (see README).
 
 Optional env: `AGY_MODEL` (e.g. `gemini-4-neon`, `claude-opus-5-5`), `AGY_EFFORT` (low, medium, high, xhigh), `AGY_TIMEOUT` (seconds), `AGY_REVIEW_DIRS` (colon-separated read-only dependency source dirs; Rust cargo sources and in-repo `.venv`/`venv` site-packages are added automatically).
 Reviews can take several minutes; use a Bash timeout of 600000.
