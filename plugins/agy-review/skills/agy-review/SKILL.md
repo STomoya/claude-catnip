@@ -34,9 +34,9 @@ Target forms:
 
 For uncommitted work there is no written intent; if the user described what they're doing in this conversation, that is fine to keep in mind in step 3.
 
-agy runs read-only with no shell: plan mode plus `agy-settings.json` (see README).
+agy runs in plan mode behind an ACP client that allows only file reads in the repo and plain `git grep` (see README).
 
-Optional env: `AGY_MODEL` (see `agy models`), `AGY_EFFORT` (low…max), `AGY_TIMEOUT` (e.g. `600s`), `AGY_REVIEW_DIRS` (colon-separated read-only dependency source dirs; Rust cargo sources and in-repo `.venv`/`venv` site-packages are added automatically).
+Optional env: `AGY_MODEL` (e.g. `gemini-4-neon`, `claude-opus-5-5`), `AGY_EFFORT` (low, medium, high, xhigh), `AGY_TIMEOUT` (seconds), `AGY_REVIEW_DIRS` (colon-separated read-only dependency source dirs; Rust cargo sources and in-repo `.venv`/`venv` site-packages are added automatically).
 Reviews can take several minutes; use a Bash timeout of 600000.
 
 ## 3. Verify, then report

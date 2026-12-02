@@ -1,9 +1,0 @@
-{
-  "agentMode": "",
-  "allowNonWorkspaceAccess": false,
-  "toolPermission": "request-review",
-  "permissions": {
-    "allow": [],
-    "ask": ["write_file(*)", "command(*)"]
-  }
-}

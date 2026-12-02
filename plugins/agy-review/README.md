@@ -1,13 +1,13 @@
 # agy-review
 
 A Claude Code skill that gets a code review from the [Antigravity CLI](https://antigravity.google) (`agy`).
-It runs `agy -p` in read-only plan mode on your diff, with the PR text or commit messages as the
+It runs agy in plan mode on your diff, through a small ACP client that only lets it read files and run `git grep`, with the PR text or commit messages as the
 author's intent, and Claude then verifies each finding (Confirmed / Plausible / Rejected).
 
 ## Requirements
 
 - `agy` on PATH and logged in (run `agy` once interactively)
-- `git`; `gh` only for `--pr`
+- `git`, `python3` (stdlib only); `gh` only for `--pr`
 
 ## Install
 
@@ -32,14 +32,26 @@ The script also works standalone: `plugins/agy-review/skills/agy-review/scripts/
 
 ## What agy is allowed to do
 
-agy runs with `--mode plan --settings skills/agy-review/agy-settings.json` (replaces your saved agy
-permissions for that run): its `read_file` tool is confined to the repo, and shell commands and file
-writes are denied. The script hands it the diff and `git ls-files` as files inside `.git/`, deleted afterwards.
+`scripts/agy_acp.py` drives `agy acp` (Agent Client Protocol) instead of `agy -p`, and answers every
+permission request itself:
+- File reads inside the repo and the `--add-dir` directories go through; reads elsewhere are denied.
+- Shell commands are allowed only if the raw command line is a single plain `git grep` with
+  allowlisted options: no `VAR=x` prefix, `;`, `&&`, pipes, redirects, `$()`, backticks or unquoted
+  globs (a repo file named `-O<cmd>` would expand into an option). `-O`, `--no-index`, `-f` etc. are refused.
+- Everything else (edits, writes, other commands) is denied. A denial ends agy's turn, so the client
+  tells agy what was denied and resumes the same session (up to 5 times).
 
-Why no shell allowlist: tested on agy 1.5.21, any allowed command that reads files (`cat`, `grep`,
-`head`, `git blame --contents`) can read outside the repo, e.g. `~/.ssh`, even with `--sandbox`
-and `allowNonWorkspaceAccess: false`. `git log/show/diff --output=<f>` write files and
-`git grep -O<cmd>` runs commands. `--dangerously-skip-permissions` lets any shell command through plan mode.
+The script hands agy the diff and `git ls-files` as files inside `.git/`, deleted afterwards.
+Your saved agy permission rules don't matter here: in ACP mode every request reaches the client.
+
+Why not agy's own permission rules (tested on agy 1.5.22): rules can't see a `VAR=x` prefix, so
+`BASH_ENV=./x.sh <allowed command>` runs a file from the reviewed repo; Go regex has no lookahead
+for "anything but X"; and an `ask: command(*)` rule overrides every allow rule. `--sandbox` is not a
+backstop: it silently does nothing where AppArmor restricts unprivileged user namespaces (Ubuntu
+24.04+). `git log/show/diff --output=<f>` write files and `git grep -O<cmd>` runs commands, so a
+plain `command(git grep)` allow rule is unsafe.
+
+The filter's self-check: `python3 scripts/test_agy_acp.py`. `AGY_ACP_DEBUG=1` prints the ACP traffic.
 
 Dependency sources outside the repo are added read-only with `--add-dir`:
 - Rust repos (a tracked `Cargo.toml`): `$CARGO_HOME/registry/src` and `$CARGO_HOME/git/checkouts`
@@ -54,11 +66,10 @@ check-only flags and under your normal Claude Code permissions. The output goes 
 `ruff check` would also permit `ruff check --fix`, `uvx` can run any package, and pytest/cargo
 execute repo code (`conftest.py`, `build.rs`, proc macros).
 
-The script retries once if agy returns nothing (a denied tool call cancels the run) and warns if the
-reply lacks its completion marker (truncated by `AGY_TIMEOUT`).
+The script warns if the reply lacks its completion marker (e.g. cut off by `AGY_TIMEOUT`).
 
 Prior art: [yuting0624/antigravity-for-claude-code](https://github.com/yuting0624/antigravity-for-claude-code)
-(read-only settings preset, `</dev/null`), [foxtam/antigravity-review-skill](https://github.com/foxtam/antigravity-review-skill),
+(read-only settings preset), [foxtam/antigravity-review-skill](https://github.com/foxtam/antigravity-review-skill),
 [koenvdheide/codex-antigravity-review-skill](https://github.com/koenvdheide/codex-antigravity-review-skill) (completion marker).
 Review criteria borrow from the [Codex review rubric](https://github.com/openai/codex),
 [gemini-cli-extensions/code-review](https://github.com/gemini-cli-extensions/code-review) and
