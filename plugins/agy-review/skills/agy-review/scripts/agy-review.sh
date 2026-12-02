@@ -27,11 +27,13 @@ if [[ ${1:-} == --checks ]]; then
 fi
 
 if [[ ${1:-} == --pr ]]; then
-  gh pr diff "${2:?--pr needs a number}" > "$work/diff"
-  gh pr view "$2" --json title,body --jq '.title + "\n\n" + .body' > "$work/intent"
-  gh pr view "$2" --json closingIssuesReferences --jq '.closingIssuesReferences[:5][].url' |
+  # gh prints agent hints (e.g. `gh event listen`) on stderr even on success; show stderr only on failure.
+  quiet() { "$@" 2>"$work/gh-err" || { cat "$work/gh-err" >&2; return 1; }; }
+  quiet gh pr diff "${2:?--pr needs a number}" > "$work/diff"
+  quiet gh pr view "$2" --json title,body --jq '.title + "\n\n" + .body' > "$work/intent"
+  quiet gh pr view "$2" --json closingIssuesReferences --jq '.closingIssuesReferences[:5][].url' |
     while read -r url; do
-      gh issue view "$url" --json number,title,body \
+      quiet gh issue view "$url" --json number,title,body \
         --jq '"\n\nLinked issue #\(.number): \(.title)\n\n\(.body)"' >> "$work/intent" || true
     done
   what="pull request #$2"
