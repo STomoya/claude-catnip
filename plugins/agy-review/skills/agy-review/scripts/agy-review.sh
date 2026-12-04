@@ -12,8 +12,8 @@ client="$(cd "$(dirname "$0")" && pwd)/agy_acp.py"
 marker="END-OF-AGY-REVIEW"
 
 # agy_acp.py denies every tool call except reads and read-only git commands, so the diff and file list
-# are handed over as files inside the workspace.
-work=$(mktemp -d "$(git rev-parse --absolute-git-dir)/agy-review.XXXXXX")
+# are handed over as files in a dir passed with --add-dir. agy asks permission for reads under .git/.
+work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 checks=""
@@ -124,7 +124,7 @@ Pre-existing: one line naming pre-existing problems you noticed (omit if none).
 Verdict: patch is correct | patch is incorrect — one sentence (correct means nothing breaks and no blocking bugs; ignore nits).
 End your reply with the line $marker"
 
-args=(--cwd "$PWD")
+args=(--cwd "$PWD" --add-dir "$work")
 for d in "${extra_dirs[@]}"; do args+=(--add-dir "$d"); done
 [[ -n ${AGY_MODEL:-} ]] && args+=(--model "$AGY_MODEL")
 [[ -n ${AGY_EFFORT:-} ]] && args+=(--effort "$AGY_EFFORT")
