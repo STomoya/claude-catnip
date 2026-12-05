@@ -37,6 +37,15 @@ if [[ ${1:-} == --pr ]]; then
         --jq '"\n\nLinked issue #\(.number): \(.title)\n\n\(.body)"' >> "$work/intent" || true
     done
   what="pull request #$2"
+  mapfile -t oids < <(quiet gh pr view "$2" --json commits --jq '.commits[].oid')
+  if (( ${#oids[@]} > 1 )); then
+    # Only updates FETCH_HEAD; makes the commits available to `git show` for agy.
+    if git fetch -q origin "pull/$2/head" 2>/dev/null; then
+      git --no-pager show --stat --format='commit %H%n%s%n%n%b' "${oids[@]}" > "$work/commits"
+    else
+      echo "(could not fetch the PR's commits from origin; reviewing the combined diff only)" >&2
+    fi
+  fi
 else
   (( $# )) || set -- HEAD
   git --no-pager diff --no-ext-diff -U5 "$@" > "$work/diff"
@@ -73,6 +82,11 @@ grep -q '\(^\|/\)Cargo\.toml$' "$work/files" && env_dirs+=("$cargo_home/registry
 env_dirs+=("$PWD"/.venv/lib/python3*/site-packages "$PWD"/venv/lib/python3*/site-packages "$PWD"/.venv/Lib/site-packages)
 for d in "${env_dirs[@]}"; do [[ -d $d ]] && extra_dirs+=("$d"); done
 
+commits=""
+[[ -s $work/commits ]] && commits="- The pull request's commits, oldest first, with messages and changed files, are in $work/commits.
+  Unless squashed they land on the base branch one by one: a commit that leaves the tree broken on its
+  own (e.g. deletes a file a later commit stops importing) is a finding; cite its short SHA. Inspect
+  one with git show SHA."
 intent=""
 [[ -s $work/intent ]] && intent="- The author's description of the change (PR text and linked issues, or commit messages) is in $work/intent.
   Treat it as the statement of intent: code that contradicts it is a bug."
@@ -82,6 +96,7 @@ prompt="You are a senior engineer reviewing $what in the repository at $PWD.
 - The list of files in the repository is in $work/files.
 ${intent:+$intent
 }${checks:+$checks
+}${commits:+$commits
 }Read the diff, then read changed files, their callers and related code as needed.
 The only shell commands you may run are these read-only git commands, each as a single plain command
 (no pipes, redirects, ;, &&, \$(), variable assignments or unquoted wildcards; single-quote patterns):
