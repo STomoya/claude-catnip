@@ -68,6 +68,8 @@ else
     break
   done
   [[ -n $range ]] && git log --no-merges -n 50 --format='%s%n%n%b%n---' "$range" > "$work/intent" 2>/dev/null || true
+  [[ -n $range ]] && (( $(git rev-list --count --no-merges "$range" 2>/dev/null || echo 0) > 1 )) &&
+    git --no-pager log --reverse --no-merges -n 50 --stat --format='commit %H%n%s%n%n%b' "$range" > "$work/commits" || true
 fi
 
 [[ -s $work/diff ]] || { echo "No changes to review ($what)." >&2; exit 0; }
@@ -83,7 +85,7 @@ env_dirs+=("$PWD"/.venv/lib/python3*/site-packages "$PWD"/venv/lib/python3*/site
 for d in "${env_dirs[@]}"; do [[ -d $d ]] && extra_dirs+=("$d"); done
 
 commits=""
-[[ -s $work/commits ]] && commits="- The pull request's commits, oldest first, with messages and changed files, are in $work/commits.
+[[ -s $work/commits ]] && commits="- The commits under review, oldest first, with messages and changed files, are in $work/commits.
   Unless squashed they land on the base branch one by one: a commit that leaves the tree broken on its
   own (e.g. deletes a file a later commit stops importing) is a finding; cite its short SHA. Inspect
   one with git show SHA."
@@ -135,6 +137,8 @@ Intent: one sentence on what the change is meant to do.
   Rule: path:lines of the project rule it breaks (only for rule-based findings)
 
 Most severe first; or \"No issues found.\" in place of the list.
+Severity: high = breaks users, the final build or data; medium = breaks a supported path, a test, or an
+intermediate commit; low = cleanup or performance.
 Pre-existing: one line naming pre-existing problems you noticed (omit if none).
 Verdict: patch is correct | patch is incorrect — one sentence (correct means nothing breaks and no blocking bugs; ignore nits).
 End your reply with the line $marker"
