@@ -25,6 +25,11 @@ author's intent, and Claude then verifies each finding (Confirmed / Plausible / 
 /agy-review skip checks     # don't run the validation suite first
 ```
 
+Follow-up: every review ends with `Snapshot: <id>` (the reviewed state). After fixing, ask Claude to
+re-review; it runs `agy-review.sh --prior <findings-file> <id>`, which reviews only the changes since
+that snapshot (untracked files included) with the earlier findings and what was done about each as
+intent: did each fix work, and did it break anything.
+
 Or just ask: "get an agy review of my changes".
 
 Env knobs: `AGY_MODEL`, `AGY_EFFORT`, `AGY_TIMEOUT`, `AGY_REVIEW_DIRS`.

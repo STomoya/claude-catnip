@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Usage: agy-review.sh [--checks FILE] [--pr N | git-diff-args...]   (default: git diff HEAD)
+#        agy-review.sh [--checks FILE] --prior FILE SNAPSHOT   follow-up: review only changes since SNAPSHOT
+# Every review ends with "Snapshot: <id>", the reviewed state, to pass to a later --prior.
 # Env: AGY_MODEL, AGY_EFFORT, AGY_TIMEOUT (seconds),
 #      AGY_REVIEW_DIRS (colon-separated extra read-only dirs; cargo sources and in-repo venvs are added automatically)
 set -eo pipefail
@@ -16,6 +18,13 @@ marker="END-OF-AGY-REVIEW"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Working tree incl. untracked files as a tree object, via a scratch index so the real one is untouched.
+snapshot() {
+  cp "$(git rev-parse --git-path index)" "$work/index" 2>/dev/null || true
+  GIT_INDEX_FILE="$work/index" git add -A && GIT_INDEX_FILE="$work/index" git write-tree
+  rm -f "$work/index"
+}
+
 checks=""
 if [[ ${1:-} == --checks ]]; then
   [[ -r ${2:-} ]] || { echo "--checks needs a readable file" >&2; exit 1; }
@@ -24,6 +33,23 @@ if [[ ${1:-} == --checks ]]; then
   user before this review, is in $work/checks. Report failures caused by this change as findings
   (cite the tool); mention pre-existing failures in one line at the end. You cannot re-run them."
   shift 2
+fi
+
+prior="" snap=""
+if [[ ${1:-} == --prior ]]; then
+  [[ -r ${2:-} ]] || { echo "--prior needs a readable file" >&2; exit 1; }
+  git cat-file -e "${3:?--prior needs the id printed on the Snapshot: line of a review}^{tree}" ||
+    { echo "--prior: $3 is not a tree in this repository" >&2; exit 1; }
+  (( $# == 3 )) || { echo "--prior takes no diff target" >&2; exit 1; }
+  cp "$2" "$work/prior"
+  snap=$(snapshot)
+  set -- "$3" "$snap"
+  prior="- This is a follow-up review. An earlier review of this work found the issues listed in $work/prior,
+  with what the author did about each (fixed, or not fixed and why). The diff holds only the changes made
+  since, mostly fixes. Check that each finding marked fixed is actually resolved, and find bugs the changes
+  introduce, including breakage in unchanged code that depends on the changed lines. A finding marked fixed
+  with no matching change is itself a finding. Do not re-raise findings the author declined unless the new
+  changes make them worse. Everything outside this diff was already reviewed."
 fi
 
 if [[ ${1:-} == --pr ]]; then
@@ -38,6 +64,8 @@ if [[ ${1:-} == --pr ]]; then
     done
   what="pull request #$2"
   mapfile -t oids < <(quiet gh pr view "$2" --json commits --jq '.commits[].oid')
+  # Fixes are made on a checkout of the PR branch, so the PR head is the reviewed state.
+  (( ${#oids[@]} )) && snap=${oids[-1]}
   if (( ${#oids[@]} > 1 )); then
     # Only updates FETCH_HEAD; makes the commits available to `git show` for agy.
     if git fetch -q origin "pull/$2/head" 2>/dev/null; then
@@ -48,6 +76,7 @@ if [[ ${1:-} == --pr ]]; then
   fi
 else
   (( $# )) || set -- HEAD
+  [[ -n $snap ]] || snap=$(snapshot)
   git --no-pager diff --no-ext-diff -U5 "$@" > "$work/diff"
   what="git diff $*"
   if [[ $* == HEAD ]]; then
@@ -63,7 +92,7 @@ else
       *...*) range="${a%%...*}..${a#*...}" ;;
       *..*) range=$a ;;
       HEAD) ;;
-      *) git rev-parse -q --verify "$a^{commit}" >/dev/null && range="$a..HEAD" ;;
+      *) git rev-parse -q --verify "$a^{commit}" >/dev/null 2>&1 && range="$a..HEAD" ;;
     esac
     break
   done
@@ -72,6 +101,7 @@ else
     git --no-pager log --reverse --no-merges -n 50 --stat --format='commit %H%n%s%n%n%b' "$range" > "$work/commits" || true
 fi
 
+[[ -n $prior ]] && what="the changes made after an earlier review (git diff $*)"
 [[ -s $work/diff ]] || { echo "No changes to review ($what)." >&2; exit 0; }
 git ls-files --cached --others --exclude-standard > "$work/files"
 
@@ -96,7 +126,8 @@ intent=""
 prompt="You are a senior engineer reviewing $what in the repository at $PWD.
 - The diff is in $work/diff.
 - The list of files in the repository is in $work/files.
-${intent:+$intent
+${prior:+$prior
+}${intent:+$intent
 }${checks:+$checks
 }${commits:+$commits
 }Read the diff, then read changed files, their callers and related code as needed.
@@ -157,3 +188,4 @@ if [[ $out == *"$marker"* ]]; then
 else
   printf '%s\n\n(WARNING: completion marker missing; agy review may be truncated)\n' "$out"
 fi
+if [[ -n $snap ]]; then printf "\nSnapshot: %s\n" "$snap"; fi

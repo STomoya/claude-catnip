@@ -1,6 +1,6 @@
 ---
 name: agy-review
-description: Get a second-opinion code review from the Antigravity CLI (agy / Gemini). Use when the user asks for an agy, antigravity, or Gemini review of their changes, a branch, a commit range, or a PR.
+description: Get a second-opinion code review from the Antigravity CLI (agy / Gemini). Use when the user asks for an agy, antigravity, or Gemini review of their changes, a branch, a commit range, or a PR, or to fix its findings and re-review the fixes.
 argument-hint: "[--pr N | git-diff-args] [skip checks]"
 allowed-tools: Bash(*/agy-review.sh*)
 ---
@@ -50,5 +50,15 @@ agy's findings are leads, not results. For each one, read the cited lines (and a
 Then show the user agy's Intent and Verdict lines and the findings grouped Confirmed → Plausible → Rejected, keeping agy's severity and confidence. Never silently drop a finding; rejected ones stay listed, collapsed to one line each. Mention the Pre-existing line if present.
 
 Do not apply fixes unless the user asks.
+
+## 4. Follow-up review
+
+Every review's output ends with `Snapshot: <id>`: the state that was reviewed (the working tree incl. untracked files, or the PR head for `--pr`). Include that line in your report.
+
+When the user asks for another review after fixes were made to an earlier agy review's findings in this conversation ("re-review", "review again", "check the fixes"), do a follow-up, not a full rerun: a full rerun buries bugs the fixes introduced under the already-reviewed change. Run a full review instead only if the user asks for one or there is no earlier Snapshot line.
+
+1. Write the prior findings to a file made with `mktemp "$(git rev-parse --absolute-git-dir)/agy-prior.XXXXXX"`: the original target, then every finding (agy's line, your Confirmed/Plausible/Rejected label) followed by what was done: how it was fixed, or why it was not. Then list any other changes made since the review (e.g. ones the user asked for), so agy reviews them as intended rather than as stray edits.
+2. Rerun step 1 (checks), then `<skill-base-dir>/scripts/agy-review.sh --checks <checks-file> --prior <prior-file> <snapshot-id>`, using the most recent Snapshot line. No other diff target is allowed. For `--pr`, the PR branch must be checked out with the fixes on it.
+3. Verify and report as in step 3, then delete the prior file. Its output has a new Snapshot line, so the user can ask for another follow-up.
 
 If the script fails with an auth error, tell the user to run `! agy` once to log in.
