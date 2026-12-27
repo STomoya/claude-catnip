@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Usage: agy-review.sh [--checks FILE] [--pr N | git-diff-args...]   (default: git diff HEAD)
-#        agy-review.sh [--checks FILE] --prior FILE SNAPSHOT   follow-up: review only changes since SNAPSHOT
+# Usage: agy-review.sh [--checks FILE] [--intent FILE] [--pr N | git-diff-args...]   (default: git diff HEAD)
+#        agy-review.sh [--checks FILE] [--intent FILE] --prior FILE SNAPSHOT   follow-up: review only changes since SNAPSHOT
 # Every review ends with "Snapshot: <id>", the reviewed state, to pass to a later --prior.
+# Exit status: 2 = agy produced no output, 3 = nothing to review (often a wrong base).
 # Env: AGY_MODEL, AGY_EFFORT, AGY_TIMEOUT (seconds),
 #      AGY_REVIEW_DIRS (colon-separated extra read-only dirs; cargo sources and in-repo venvs are added automatically)
 set -eo pipefail
@@ -19,23 +20,33 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # Working tree incl. untracked files as a tree object, via a scratch index so the real one is untouched.
+# The scratch index stays in $work/index for diffing against.
 snapshot() {
   cp "$(git rev-parse --git-path index)" "$work/index" 2>/dev/null || true
-  GIT_INDEX_FILE="$work/index" git add -A && GIT_INDEX_FILE="$work/index" git write-tree
-  rm -f "$work/index"
+  GIT_INDEX_FILE="$work/index" git add -A --ignore-errors ||
+    echo "(warning: some files could not be read; their changes are not in this review)" >&2
+  GIT_INDEX_FILE="$work/index" git write-tree
 }
 
-checks=""
-if [[ ${1:-} == --checks ]]; then
-  [[ -r ${2:-} ]] || { echo "--checks needs a readable file" >&2; exit 1; }
+checks="" spec=""
+while [[ ${1:-} == --checks || ${1:-} == --intent ]]; do
+  [[ -f ${2:-} && -r $2 ]] || { echo "$1 needs a readable file" >&2; exit 1; }
+  if [[ $1 == --intent ]]; then
+    cp "$2" "$work/spec"
+    spec="- The spec the user approved for this work is in $work/spec. Code that contradicts it is a bug, and it wins
+  over commit messages or PR text. It may cover more than this change: report a requirement as missing
+  only if this change claims to implement it, citing the closest changed line."
+    shift 2
+    continue
+  fi
   cp "$2" "$work/checks"
   checks="- Output of the project's validation suite (linters, formatters, type checkers, tests), run by the
   user before this review, is in $work/checks. Report failures caused by this change as findings
   (cite the tool); mention pre-existing failures in one line at the end. You cannot re-run them."
   shift 2
-fi
+done
 
-prior="" snap=""
+prior="" snap="" stale=""
 if [[ ${1:-} == --prior ]]; then
   [[ -r ${2:-} ]] || { echo "--prior needs a readable file" >&2; exit 1; }
   git cat-file -e "${3:?--prior needs the id printed on the Snapshot: line of a review}^{tree}" ||
@@ -65,7 +76,11 @@ if [[ ${1:-} == --pr ]]; then
   what="pull request #$2"
   mapfile -t oids < <(quiet gh pr view "$2" --json commits --jq '.commits[].oid')
   # Fixes are made on a checkout of the PR branch, so the PR head is the reviewed state.
-  (( ${#oids[@]} )) && snap=${oids[-1]}
+  snap=$(quiet gh pr view "$2" --json headRefOid --jq .headRefOid)
+  # gh lists at most 100 commits.
+  if (( ${#oids[@]} )) && [[ ${oids[-1]} != "$snap" ]]; then
+    echo "(warning: gh listed only the PR's first ${#oids[@]} commits; the diff is complete, the per-commit check is not)" >&2
+  fi
   if (( ${#oids[@]} > 1 )); then
     # Only updates FETCH_HEAD; makes the commits available to `git show` for agy.
     if git fetch -q origin "pull/$2/head" 2>/dev/null; then
@@ -76,33 +91,53 @@ if [[ ${1:-} == --pr ]]; then
   fi
 else
   (( $# )) || set -- HEAD
-  [[ -n $snap ]] || snap=$(snapshot)
-  git --no-pager diff --no-ext-diff -U5 "$@" > "$work/diff"
   what="git diff $*"
-  if [[ $* == HEAD ]]; then
-    # New files are part of "my uncommitted work" but invisible to git diff.
-    while IFS= read -r -d '' f; do
-      git --no-pager diff --no-index -- /dev/null "$f" >> "$work/diff" || true
-    done < <(git ls-files -z --others --exclude-standard)
-  fi
-  range=""
+  # range: commits under review. end: the diff's right-hand commit, empty if that is the index or working tree.
+  range="" end="" cached=""
   for a in "$@"; do
-    [[ $a == -* ]] && continue
     case $a in
-      *...*) range="${a%%...*}..${a#*...}" ;;
-      *..*) range=$a ;;
-      HEAD) ;;
-      *) git rev-parse -q --verify "$a^{commit}" >/dev/null 2>&1 && range="$a..HEAD" ;;
+      --) break ;;
+      --cached|--staged) cached=1 ;;
+      -*) ;;
+      *..*|*^!)
+        if [[ $a == *^! ]]; then end=${a%^!} range="${a%^!}^..${a%^!}"
+        else end=${a##*..}; end=${end:-HEAD}; range="${a%%..*}..$end"; fi
+        git rev-parse -q --verify "$end^{commit}" >/dev/null 2>&1 || range="" end=""
+        break ;;
+      *)
+        git rev-parse -q --verify "$a^{commit}" >/dev/null 2>&1 || break
+        if [[ -n $range ]]; then end=$a range="${range%..*}..$a"; break; fi
+        range="$a..HEAD" ;;
     esac
-    break
   done
-  [[ -n $range ]] && git log --no-merges -n 50 --format='%s%n%n%b%n---' "$range" > "$work/intent" 2>/dev/null || true
+  # The snapshot must hold only what this review covers: anything else in it would count as reviewed
+  # in a follow-up. shortcut: path-limited and unstaged-only diffs still snapshot the whole tree,
+  # build the tree from the diff's paths if those get follow-ups.
+  against=()
+  if [[ -n $prior ]]; then
+    :
+  elif [[ -n $cached ]]; then
+    snap=$(git write-tree)
+  elif [[ -n $end ]]; then
+    snap=$(git rev-parse "$end^{commit}")
+    if [[ $(snapshot) != $(git rev-parse "$end^{tree}") ]]; then
+      echo "(warning: the working tree differs from $end; uncommitted, untracked or other-branch changes are not in this review)" >&2
+      stale="- The working tree differs from $end, the state under review. Read changed files with git show $end:PATH."
+    fi
+  else
+    snap=$(snapshot)
+    # New files are part of "my uncommitted work" but only visible to git diff through the scratch index.
+    [[ -n $range ]] && against=(env GIT_INDEX_FILE="$work/index" git --no-pager diff --cached)
+  fi
+  (( ${#against[@]} )) || against=(git --no-pager diff)
+  "${against[@]}" --no-ext-diff -U5 "$@" > "$work/diff"
+  [[ -n $range ]] && git log --no-merges --format='%s%n%n%b%n---' "$range" > "$work/intent" 2>/dev/null || true
   [[ -n $range ]] && (( $(git rev-list --count --no-merges "$range" 2>/dev/null || echo 0) > 1 )) &&
-    git --no-pager log --reverse --no-merges -n 50 --stat --format='commit %H%n%s%n%n%b' "$range" > "$work/commits" || true
+    git --no-pager log --reverse --no-merges --stat --format='commit %H%n%s%n%n%b' "$range" > "$work/commits" || true
 fi
 
 [[ -n $prior ]] && what="the changes made after an earlier review (git diff $*)"
-[[ -s $work/diff ]] || { echo "No changes to review ($what)." >&2; exit 0; }
+[[ -s $work/diff ]] || { echo "No changes to review ($what). Check the base." >&2; exit 3; }
 git ls-files --cached --others --exclude-standard > "$work/files"
 
 # Read-only dependency sources outside the repo. Never add all of ~/.cargo: it holds credentials.toml.
@@ -126,7 +161,9 @@ intent=""
 prompt="You are a senior engineer reviewing $what in the repository at $PWD.
 - The diff is in $work/diff.
 - The list of files in the repository is in $work/files.
-${prior:+$prior
+${stale:+$stale
+}${prior:+$prior
+}${spec:+$spec
 }${intent:+$intent
 }${checks:+$checks
 }${commits:+$commits

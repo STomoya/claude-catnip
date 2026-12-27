@@ -25,6 +25,8 @@ Run the wrapper script in this skill's base directory, forwarding the user's tar
 <skill-base-dir>/scripts/agy-review.sh --checks <checks-file> $ARGUMENTS
 ```
 
+If the user approved a written spec, plan or issue for this work, add `--intent <file>` before the target (with or without `--checks`); it is passed on top of commit messages or PR text. Only pass text the user wrote or approved, never your own summary of the change: that would bias the reviewer.
+
 Omit `--checks <checks-file>` if step 1 was skipped. Pass only the diff target from `$ARGUMENTS` to the script, not words like "skip checks".
 
 Target forms:
@@ -32,7 +34,9 @@ Target forms:
 - `main...HEAD`, `HEAD~3`, `--cached`, any `git diff` args → that diff; commit messages in the range are passed as the author's intent
 - `--pr 123` → `gh pr diff 123`, with the PR title, body and linked issues as intent
 
-For uncommitted work there is no written intent; if the user described what they're doing in this conversation, that is fine to keep in mind in step 3.
+Relay any `(warning: ...)` line the script prints. Exit status 3 means there was nothing to review, usually a wrong base: check the target and say so, never report it as a clean review.
+
+For uncommitted work without `--intent` there is no written intent; if the user described what they're doing in this conversation, that is fine to keep in mind in step 3.
 
 agy runs in plan mode behind an ACP client that allows only file reads in the repo and read-only `git grep/show/blame/log` (see README).
 
@@ -53,12 +57,12 @@ Do not apply fixes unless the user asks.
 
 ## 4. Follow-up review
 
-Every review's output ends with `Snapshot: <id>`: the state that was reviewed (the working tree incl. untracked files, or the PR head for `--pr`). Include that line in your report.
+Every review's output ends with `Snapshot: <id>`: the state that was reviewed (the working tree incl. untracked files, the end commit of a range, the index for `--cached`, or the PR head for `--pr`). Changes that review did not cover, such as uncommitted edits during a range review, show up in the follow-up. Include that line in your report.
 
 When the user asks for another review after fixes were made to an earlier agy review's findings in this conversation ("re-review", "review again", "check the fixes"), do a follow-up, not a full rerun: a full rerun buries bugs the fixes introduced under the already-reviewed change. Run a full review instead only if the user asks for one or there is no earlier Snapshot line.
 
 1. Write the prior findings to a file made with `mktemp "$(git rev-parse --absolute-git-dir)/agy-prior.XXXXXX"`: the original target, then every finding (agy's line, your Confirmed/Plausible/Rejected label) followed by what was done: how it was fixed, or why it was not. Then list any other changes made since the review (e.g. ones the user asked for), so agy reviews them as intended rather than as stray edits.
-2. Rerun step 1 (checks), then `<skill-base-dir>/scripts/agy-review.sh --checks <checks-file> --prior <prior-file> <snapshot-id>`, using the most recent Snapshot line. No other diff target is allowed. For `--pr`, the PR branch must be checked out with the fixes on it.
+2. Rerun step 1 (checks), then `<skill-base-dir>/scripts/agy-review.sh --checks <checks-file> --prior <prior-file> <snapshot-id>`, using the most recent Snapshot line. Pass the same `--intent <file>` as before, if any. No other diff target is allowed. For `--pr` or a range, the reviewed branch must be checked out with the fixes on it. Exit status 3 here means nothing changed since the review, so no fix was made.
 3. Verify and report as in step 3, then delete the prior file. Its output has a new Snapshot line, so the user can ask for another follow-up.
 
 If the script fails with an auth error, tell the user to run `! agy` once to log in.

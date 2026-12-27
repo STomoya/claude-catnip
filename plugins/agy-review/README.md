@@ -28,7 +28,14 @@ author's intent, and Claude then verifies each finding (Confirmed / Plausible / 
 Follow-up: every review ends with `Snapshot: <id>` (the reviewed state). After fixing, ask Claude to
 re-review; it runs `agy-review.sh --prior <findings-file> <id>`, which reviews only the changes since
 that snapshot (untracked files included) with the earlier findings and what was done about each as
-intent: did each fix work, and did it break anything.
+intent: did each fix work, and did it break anything. Changes the first review did not cover (e.g.
+uncommitted edits during a `main...HEAD` review) are included. Exception: a path-limited (`HEAD -- src/`)
+or unstaged-only (`-- .`) review snapshots the whole working tree, so changes it left out are skipped.
+
+Spec: if you approved a spec or plan, tell Claude to pass it; `--intent <file>` has agy check the code
+against it, on top of commit messages or PR text.
+
+Exit status 3 means there was nothing to review, usually a wrong base.
 
 Or just ask: "get an agy review of my changes".
 
@@ -59,7 +66,7 @@ backstop: it silently does nothing where AppArmor restricts unprivileged user na
 24.04+). `git log/show/diff --output=<f>` write files and `git grep -O<cmd>` runs commands, so a
 plain `command(git grep)` allow rule is unsafe.
 
-The filter's self-check: `python3 scripts/test_agy_acp.py`. `AGY_ACP_DEBUG=1` prints the ACP traffic.
+Self-checks: `python3 scripts/test_agy_acp.py` (the filter), `bash scripts/test_agy_review.sh` (the wrapper, with a stub agy). `AGY_ACP_DEBUG=1` prints the ACP traffic.
 
 Dependency sources outside the repo are added read-only with `--add-dir`:
 - Rust repos (a tracked `Cargo.toml`): `$CARGO_HOME/registry/src` and `$CARGO_HOME/git/checkouts`
