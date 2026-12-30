@@ -1,0 +1,11 @@
+{
+  "name": "catnap-workflow",
+  "description": "Development workflow with Catnap, superpowers, agy-review and GitHub PRs",
+  "version": "0.1.0",
+  "dependencies": [
+    {
+      "name": "agy-review",
+      "version": ">=0.5.0"
+    }
+  ]
+}

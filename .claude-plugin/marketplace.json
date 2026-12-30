@@ -6,6 +6,11 @@
       "name": "agy-review",
       "source": "./plugins/agy-review",
       "description": "Code review via the Antigravity CLI (agy)"
+    },
+    {
+      "name": "catnap-workflow",
+      "source": "./plugins/catnap-workflow",
+      "description": "Development workflow with Catnap, superpowers, agy-review and GitHub PRs"
     }
   ]
 }
