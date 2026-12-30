@@ -16,6 +16,7 @@ Treats for Claude Code: a personal plugin marketplace. Each plugin installs inde
 | Plugin | What it does |
 |---|---|
 | [agy-review](plugins/agy-review) | Second-opinion code review via the Antigravity CLI (`agy`) |
+| [catnap-workflow](plugins/catnap-workflow) | Task-to-PR workflow with Catnap, superpowers and agy-review; projects opt in |
 
 ## Adding a plugin
 
