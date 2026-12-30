@@ -61,14 +61,15 @@ If work outgrows its path, stop and move to the larger one. Every path, includin
 
 ## 4. Branch and commit
 
-- The base branch is the branch this work starts from and its PR targets. Use the project's default base branch unless the task or I name another, such as a feature branch that collects several PRs. If it is unclear, ask.
+- The base branch is the branch this work starts from and its PR targets. Use the project's default base branch unless the task or I name another, such as a collecting branch. If it is unclear, ask.
 - Git does not record the base, so name it in a comment on the task when you create the branch. When continuing work, take it from the open PR or that comment.
 - Work in place: run `git fetch` and create the branch from `origin/<base>` in the current checkout. If the checkout has uncommitted changes from other work, ask me first.
 - Use a worktree only when I ask for one, and do not offer it. Check that its branch starts from `origin/<base>`, since worktree tools may start from the default branch. Ignored files are not copied into it, so write the specs and plans there again with `read_document`.
-- Never commit or push directly to the default branch or to a shared feature branch. Changes reach both through PRs.
+- A **collecting branch** is a feature branch that other PRs merge into before it goes to the default branch. Never commit or push directly to it or to the default branch; changes reach both through PRs.
+- On any other branch, commit and push fixes directly, including fixes for review findings and PR comments.
 - Name branches by the project's rules. When there is a task, include its key in the name (for example `cat-42`) so Catnap links the PR.
 - Follow the project's commit message rules.
-- One task per branch. For a feature branch that collects several PRs, use a parent task for the feature and a subtask for each PR. Name the feature branch in the parent task.
+- One task per branch. For a collecting branch, use a parent task for the feature and a subtask for each PR. Name the collecting branch in the parent task.
 - File unrelated problems with `create_task` as `backlog` instead of fixing them here.
 
 ## 5. Verify and review
@@ -86,11 +87,12 @@ A review counts only if its output has a `Verdict:` line and a `Snapshot:` line,
 ## 6. Finish with a PR
 
 - With `finishing-a-development-branch`, always take "Push and create a Pull Request". Do not show me the menu. Target the base branch.
-- When all PRs of a feature branch are merged, run section 5 on the whole branch against the default base branch, to catch problems between the PRs. Then open its PR into that branch for the parent task.
+- When all PRs of a collecting branch are merged, run section 5 on the whole branch against the default base branch, to catch problems between the PRs. Then open its PR into that branch for the parent task.
+- Fixes to a collecting branch, from that review or from comments on its PR, reach it through a PR like any other change: create a new subtask, and branch from and target the collecting branch. Do not put the parent task's key on that branch or PR, since merging it could complete the parent. That PR gets its own section 5 review, so once it is merged, only rerun the checks on the collecting branch and continue.
 - The PR body contains: what changed and why, `Closes CAT-42`, how it was verified, the `agy-review` result with the findings not fixed and why, the commit that was `HEAD` at the last review, the rulings and deferred minors that the superpowers skill reports, and other deferred items. Leave out what does not apply.
 - If there is a task, link the PR with `link_github` (`kind: pr`), and comment on the task that it is ready for review. Link PRs only, not commits.
 - Leave the task as `doing` while the PR is open. Catnap has no review status.
-- When the PR gets review comments, use `receiving-code-review`, fix them on the same branch, commit, and rerun the checks. Then run an `agy-review` follow-up with the comments as the prior findings and the commit named in the PR body as the snapshot id, and update that commit in the PR body. If the PR body names no commit, run section 5 in full.
+- When the PR of a branch other than a collecting branch gets review comments, use `receiving-code-review`, fix them on the same branch, commit, and rerun the checks. Then run an `agy-review` follow-up with the comments as the prior findings and the commit named in the PR body as the snapshot id, and update that commit in the PR body. If the PR body names no commit, run section 5 in full.
 - Do not merge unless I ask for that PR. When you merge it or find it merged, set the task to `done` if it is not already, and clean up the branch and worktree.
 
 ## Using Catnap
